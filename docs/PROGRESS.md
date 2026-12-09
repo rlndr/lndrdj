@@ -15,10 +15,10 @@ A keyboard-driven drum machine / groove box for making electronic music (drum & 
 
 ## What's built (one commit per phase, on `master`)
 
-1. **Step sequencer MVP** (`5bff55c`): 8 tracks × 16 steps, synthesized drums, play/stop, tempo, accents, mute/solo/volume, undo/redo, autosave.
-2. **Live jamming** (`450d526`): patterns A–D on `Z X C V` (switches wait for the next bar), Pad mode for playing tracks live, recording that snaps hits to the nearest step.
-3. **Sound library** (`0ee8079`): 25 synth sounds with seeded variations (`,` `.`), sound browser with search (`/`), importing audio files (`O` or drag-and-drop, stored in IndexedDB), tap tempo (`B`) and typed tempo (`Shift+B`).
-4. **Break slicer** (`d509cd7`): slicing a sample into 8/16 slices (`L`), fitted to the tempo, per-step slice choice (`;` `'`), Slice mode for playing slices live, and the `samples/` folder that loads automatically.
+1. **Step sequencer MVP** (`3d62b19`): 8 tracks × 16 steps, synthesized drums, play/stop, tempo, accents, mute/solo/volume, undo/redo, autosave.
+2. **Live jamming** (`784cc6b`): patterns A–D on `Z X C V` (switches wait for the next bar), Pad mode for playing tracks live, recording that snaps hits to the nearest step.
+3. **Sound library** (`97d4b50`): 25 synth sounds with seeded variations (`,` `.`), sound browser with search (`/`), importing audio files (`O` or drag-and-drop, stored in IndexedDB), tap tempo (`B`) and typed tempo (`Shift+B`).
+4. **Break slicer** (`4d4e1e6`): slicing a sample into 8/16 slices (`L`), fitted to the tempo, per-step slice choice (`;` `'`), Slice mode for playing slices live, and the `samples/` folder that loads automatically.
 
 The full key map is in the [README](../README.md) and in the app (`?`).
 
@@ -53,9 +53,9 @@ This completes the last original wish. Suggested scope:
 - Samples imported with `O` live in the browser for one address (including the port). If `npm run dev` starts on another port they seem to vanish (they're still there on the old port). The `samples/` folder avoids this.
 - The autosave format is v4. Older saves migrate forward, but older app versions can't read v4.
 
-## Open decision for you
+## Decisions
 
-- **Commit breaks to git or not?** Files in `samples/` are committed by default. If your breaks are copyrighted or large, add the two `.gitignore` lines from [samples/README.md](../samples/README.md). There's no git remote yet, so nothing has been pushed anywhere.
+- **Samples live in the repo** (decided 2026-12-08): audio files in `samples/` are committed with the project, so songs and their breaks stay together. There's no git remote yet. Before pushing to a public host, check that the breaks are free to share.
 
 ## How the code fits together
 
