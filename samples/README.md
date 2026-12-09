@@ -7,4 +7,4 @@ Drop audio files here (WAV, MP3, OGG, FLAC, AIFF, M4A) and they show up in the a
 - **Trim breaks to exactly 1, 2 or 4 bars** with no silence at the start, so the slices land on the beat. WAV is best: MP3s often add a short gap at the start.
 - Songs remember project samples by their path. If you rename or move a file, any track using it shows as missing until you load it again.
 
-**Git:** files here are part of the repo and get committed with the project, so songs and the samples they use stay together. Before pushing the repo anywhere public, check that the samples are free to share.
+**Git:** files here are part of the repo and get committed with the project, so songs and the samples they use stay together. The repo is public on GitHub, so only add samples that are free to share (e.g. CC0 or your own recordings).

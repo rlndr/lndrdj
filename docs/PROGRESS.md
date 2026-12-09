@@ -55,7 +55,7 @@ This completes the last original wish. Suggested scope:
 
 ## Decisions
 
-- **Samples live in the repo** (decided 2026-12-08): audio files in `samples/` are committed with the project, so songs and their breaks stay together. There's no git remote yet. Before pushing to a public host, check that the breaks are free to share.
+- **Samples live in the repo** (decided 2026-12-08): audio files in `samples/` are committed with the project, so songs and their breaks stay together. The repo is public on GitHub (https://github.com/rlndr/lndrdj), so only commit samples that are free to share (e.g. CC0 or your own recordings).
 
 ## How the code fits together
 
