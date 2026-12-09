@@ -42,7 +42,7 @@ kbd {
 .top {
   display: flex;
   align-items: baseline;
-  gap: 32px;
+  gap: 24px;
 }
 
 .logo {
@@ -74,6 +74,100 @@ kbd {
   color: var(--dim);
   min-width: 40px;
   font-variant-numeric: tabular-nums;
+}
+
+.rec {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--dim);
+  opacity: 0.35;
+}
+
+.rec.armed {
+  color: #ff4d5e;
+  opacity: 1;
+}
+
+.rec.live {
+  animation: blink 1s steps(2, start) infinite;
+}
+
+/* Pattern slots A–D */
+.patterns {
+  display: flex;
+  gap: 6px;
+  align-self: center;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 38px;
+  padding: 4px 0 3px;
+  border-radius: 6px;
+  border: 1px solid #2a3040;
+  color: var(--dim);
+}
+
+.slot-name {
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.slot kbd {
+  font-size: 9px;
+  opacity: 0.7;
+}
+
+.slot.filled .slot-name {
+  color: var(--text);
+}
+
+.slot.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.slot.active .slot-name {
+  color: var(--accent);
+}
+
+.slot.queued {
+  border-color: #f0c839;
+  animation: blink 0.5s steps(2, start) infinite;
+}
+
+@keyframes blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+.mode {
+  align-self: center;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #2a3040;
+  color: var(--dim);
+}
+
+.pad-mode .mode {
+  border-color: #f0c839;
+  color: #f0c839;
+}
+
+/* In pad mode the letter keys play tracks, so emphasise the track keys instead of step labels. */
+.pad-mode .labels {
+  visibility: hidden;
+}
+
+.pad-mode .head .key {
+  color: #f0c839;
+  font-weight: 700;
 }
 
 .hint {
@@ -274,7 +368,13 @@ kbd {
   border: 1px solid #2a3040;
   border-radius: 12px;
   padding: 24px 32px;
-  min-width: 520px;
+  max-width: 1100px;
+}
+
+.help-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 48px;
 }
 
 .help-panel h2 {
@@ -292,7 +392,7 @@ kbd {
 
 .help-panel dl {
   display: grid;
-  grid-template-columns: 220px 1fr;
+  grid-template-columns: 180px 1fr;
   gap: 4px 16px;
   margin: 0;
   font-size: 14px;

@@ -1,18 +1,23 @@
 import type { Action } from './actions';
+import type { Mode } from './state';
 
 /**
  * Physical key codes (KeyboardEvent.code) so the layout is position-based and
  * works the same on QWERTY, AZERTY, Dvorak, etc.
  */
-export const STEP_KEYS = [
-  'KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', // steps 1–8
-  'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', // steps 9–16
-] as const;
+const TOP_ROW = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI'];
+const HOME_ROW = ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK'];
 
-/** Labels shown under each grid column. */
-export const STEP_LABELS = STEP_KEYS.map((c) => c.slice(3));
+/** Step mode: top row = steps 1–8, home row = steps 9–16. */
+export const STEP_KEYS = [...TOP_ROW, ...HOME_ROW];
+/** Pad mode: home row plays tracks 1–8, top row plays them accented. */
+export const PAD_KEYS = HOME_ROW;
+export const ACCENT_PAD_KEYS = TOP_ROW;
+export const TRACK_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'];
+export const PATTERN_KEYS = ['KeyZ', 'KeyX', 'KeyC', 'KeyV'];
 
-export const TRACK_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'] as const;
+/** Display label for a key code: 'KeyQ' → 'Q'. */
+export const keyLabel = (code: string): string => code.replace(/^(Key|Digit)/, '');
 
 export interface KeyInput {
   code: string;
@@ -26,32 +31,39 @@ export interface KeyInput {
 export const HELP: Array<[string, Array<[string, string]>]> = [
   ['Transport', [
     ['Space', 'Play / stop'],
+    ['Tab', 'Switch Step / Pad mode'],
+    ['` (backtick)', 'Arm recording (pad hits are written into the pattern)'],
     ['- / =', 'Tempo −1 / +1 (hold Shift for ±10)'],
+  ]],
+  ['Patterns', [
+    ['Z X C V', 'Switch to pattern A–D (on the next bar while playing)'],
+    ['Shift + Z X C V', 'Copy the current pattern there, then switch'],
   ]],
   ['Tracks', [
     ['1 – 8', 'Select track (and preview its sound)'],
     ['↑ / ↓', 'Previous / next track'],
     ['[ / ]', 'Track volume down / up'],
-    ['M', 'Mute track'],
-    ['N', 'Solo track'],
+    ['M / N', 'Mute / solo track'],
+    ['Backspace', 'Clear track (Shift: clear whole pattern)'],
+    ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo (a recorded take undoes in one go)'],
   ]],
-  ['Steps', [
+  ['Step mode', [
     ['Q W E R T Y U I', 'Toggle steps 1–8'],
     ['A S D F G H J K', 'Toggle steps 9–16'],
     ['Shift + step key', 'Toggle accent'],
-    ['← / →', 'Move cursor'],
-    ['Enter', 'Toggle step at cursor (Shift for accent)'],
-    ['Backspace', 'Clear track (Shift: clear all)'],
-    ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'],
+    ['← / →  Enter', 'Move cursor / toggle step at cursor'],
+  ]],
+  ['Pad mode', [
+    ['A S D F G H J K', 'Play tracks 1–8'],
+    ['Q W E R T Y U I', 'Play tracks 1–8 accented (or hold Shift)'],
   ]],
   ['Other', [
-    ['?', 'Show / hide this help'],
-    ['Esc', 'Close help'],
+    ['?  /  Esc', 'Show / close this help'],
   ]],
 ];
 
 /** Maps a key press to an action, or null if the key isn't bound (so the browser handles it). */
-export function keyToAction(k: KeyInput): Action | null {
+export function keyToAction(k: KeyInput, mode: Mode): Action | null {
   if (k.ctrl) {
     if (k.code === 'KeyZ' && !k.alt) return { type: k.shift ? 'redo' : 'undo' };
     if (k.code === 'KeyY' && !k.alt) return { type: 'redo' };
@@ -71,18 +83,30 @@ export function keyToAction(k: KeyInput): Action | null {
     case 'BracketRight': return { type: 'volume', delta: 0.05 };
   }
 
-  // Everything else is a toggle: ignore auto-repeat so holding a key doesn't flicker.
+  // Everything else is a toggle or a hit: ignore auto-repeat so holding a key doesn't machine-gun.
   if (k.repeat) return null;
 
-  const step = STEP_KEYS.indexOf(k.code as (typeof STEP_KEYS)[number]);
-  if (step >= 0) return { type: 'toggleStep', step, accent: k.shift };
+  if (mode === 'step') {
+    const step = STEP_KEYS.indexOf(k.code);
+    if (step >= 0) return { type: 'toggleStep', step, accent: k.shift };
+    if (k.code === 'Enter') return { type: 'toggleCursorStep', accent: k.shift };
+  } else {
+    const pad = PAD_KEYS.indexOf(k.code);
+    if (pad >= 0) return { type: 'pad', track: pad, accent: k.shift };
+    const accentPad = ACCENT_PAD_KEYS.indexOf(k.code);
+    if (accentPad >= 0) return { type: 'pad', track: accentPad, accent: true };
+  }
 
-  const track = TRACK_KEYS.indexOf(k.code as (typeof TRACK_KEYS)[number]);
+  const track = TRACK_KEYS.indexOf(k.code);
   if (track >= 0) return { type: 'selectTrack', track };
+
+  const pattern = PATTERN_KEYS.indexOf(k.code);
+  if (pattern >= 0) return { type: 'selectPattern', index: pattern, copy: k.shift };
 
   switch (k.code) {
     case 'Space': return { type: 'togglePlay' };
-    case 'Enter': return { type: 'toggleCursorStep', accent: k.shift };
+    case 'Tab': return { type: 'toggleMode' };
+    case 'Backquote': return { type: 'toggleRecord' };
     case 'KeyM': return { type: 'mute' };
     case 'KeyN': return { type: 'solo' };
     case 'Backspace': return { type: k.shift ? 'clearAll' : 'clearTrack' };

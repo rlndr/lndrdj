@@ -14,12 +14,17 @@ Press `?` in the app for the full key map. The essentials:
 | Keys | Action |
 |---|---|
 | `Space` | Play / stop |
+| `Tab` | Switch Step mode / Pad mode |
 | `1`–`8` | Select track (previews the sound) |
-| `Q`–`I`, `A`–`K` | Toggle steps 1–16 on the selected track (`Shift` = accent) |
+| `Z X C V` | Switch to pattern A–D (waits for the next bar while playing; `Shift` copies the current pattern first) |
 | `-` / `=` | Tempo (`Shift` for ±10) |
 | `M` / `N` | Mute / solo |
 | `[` / `]` | Track volume |
-| `Ctrl+Z` | Undo |
+| `Ctrl+Z` | Undo (a recorded take undoes in one go) |
+
+**Step mode:** `Q`–`I` and `A`–`K` toggle steps 1–16 on the selected track (`Shift` = accent).
+
+**Pad mode:** `A S D F G H J K` play tracks 1–8 live; the top row `Q`–`I` plays them accented. Press `` ` `` (backtick) to arm recording: while playing, hits are snapped to the nearest step and written into the current pattern.
 
 ## Layout
 
