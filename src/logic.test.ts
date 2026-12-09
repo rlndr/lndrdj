@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { type Action, createHistory, dispatch, reduce } from './actions';
 import { nearestStep } from './audio/scheduler';
+import { SOUNDS } from './audio/sounds';
+import { createVary } from './audio/vary';
+import { libraryItems, search } from './library';
+import { tapTempo } from './tempo';
 import { type KeyInput, keyToAction } from './keymap';
 import { type AppState, MAX_BPM, createInitialState, deserialize, isAudible, serialize, stepsOf } from './state';
 
@@ -271,10 +275,132 @@ describe('persistence', () => {
     )!;
     expect(loaded.bpm).toBe(MAX_BPM);
     expect(loaded.tracks).toHaveLength(8);
-    expect(loaded.tracks[0].voice).toBe('kick');
+    expect(loaded.tracks[0].sound).toBe('kick');
+    expect(loaded.tracks[0].name).toBe('Kick'); // unknown sound → default sound and its name
     expect(loaded.tracks[0].volume).toBe(0.8);
     expect(loaded.patterns).toHaveLength(4);
     expect(loaded.patterns[0][0].slice(0, 3)).toEqual([2, 0, 0]);
     expect(loaded.patterns[1]).toHaveLength(8);
+  });
+
+  it('migrates v2 `voice` to `sound` and keeps sample references and variations', () => {
+    const v2 = { version: 2, bpm: 170, tracks: [{ name: 'Reese', voice: 'reese', volume: 0.7 }], patterns: [] };
+    const loaded = deserialize(JSON.stringify(v2))!;
+    expect(loaded.tracks[0]).toMatchObject({ name: 'Reese', sound: 'reese', variation: 0 });
+
+    const v3 = {
+      version: 3,
+      bpm: 170,
+      tracks: [
+        { name: 'My Break', sound: 'sample:abc', variation: -30, volume: 1 },
+        { name: 'Laser Zap', sound: 'zap', variation: 12.4, volume: 1 },
+      ],
+      patterns: [],
+    };
+    const t = deserialize(JSON.stringify(v3))!.tracks;
+    expect(t[0]).toMatchObject({ name: 'My Break', sound: 'sample:abc', variation: -24 });
+    expect(t[1]).toMatchObject({ sound: 'zap', variation: 12 });
+  });
+});
+
+describe('sounds', () => {
+  it('assigning a sound renames the track and resets its variation', () => {
+    let s = run(blank(), { type: 'selectTrack', track: 7 }, { type: 'variation', delta: 5 });
+    expect(s.tracks[7].variation).toBe(5);
+    s = reduce(s, { type: 'assignSound', track: 7, sound: 'riser', name: 'Riser' });
+    expect(s.tracks[7]).toMatchObject({ sound: 'riser', name: 'Riser', variation: 0 });
+  });
+
+  it('synth variations stay at 0 or above; samples transpose both ways within ±24', () => {
+    let s = reduce(blank(), { type: 'variation', delta: -1 });
+    expect(s.tracks[0].variation).toBe(0);
+    s = run(s, { type: 'assignSound', track: 0, sound: 'sample:x', name: 'X' }, { type: 'variation', delta: -3 });
+    expect(s.tracks[0].variation).toBe(-3);
+    s = reduce(s, { type: 'variation', delta: -100 });
+    expect(s.tracks[0].variation).toBe(-24);
+  });
+
+  it('variations are repeatable, and variation 0 is the designed default', () => {
+    const a = createVary('zap', 7);
+    const b = createVary('zap', 7);
+    const seqA = [a.around(100, 0.5), a.num(0, 0, 1), a.int(3, 1, 9), a.pick('x', ['p', 'q', 'r'])];
+    const seqB = [b.around(100, 0.5), b.num(0, 0, 1), b.int(3, 1, 9), b.pick('x', ['p', 'q', 'r'])];
+    expect(seqA).toEqual(seqB);
+    expect(createVary('zap', 8).around(100, 0.5)).not.toBe(seqA[0]);
+
+    const orig = createVary('zap', 0);
+    expect([orig.around(100, 0.5), orig.num(5, 0, 1), orig.int(3, 1, 9), orig.pick('x', ['p'])]).toEqual([100, 5, 3, 'x']);
+  });
+
+  it('around() stays within its spread', () => {
+    for (let v = 1; v < 200; v++) {
+      const x = createVary('kick', v).around(100, 0.5);
+      expect(x).toBeGreaterThanOrEqual(100 / 1.5 - 1e-9);
+      expect(x).toBeLessThanOrEqual(150 + 1e-9);
+    }
+  });
+
+  it('every library sound has a name, category and search tags', () => {
+    for (const [id, def] of Object.entries(SOUNDS)) {
+      expect(def.name, id).toBeTruthy();
+      expect(['Drums', 'Bass', 'FX']).toContain(def.category);
+      expect(def.tags.length, id).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('library search', () => {
+  const items = libraryItems([{ id: 'sample:1', name: 'Amen Break', duration: 1.4 }]);
+  const names = (q: string) => search(items, q).map((i) => i.name);
+
+  it('lists everything for an empty query, imported samples first', () => {
+    expect(names('')).toHaveLength(Object.keys(SOUNDS).length + 1);
+    expect(names('')[0]).toBe('Amen Break');
+  });
+
+  it('matches names, tags and categories, best matches first', () => {
+    expect(names('laser')[0]).toBe('Laser Zap');
+    expect(names('kick')[0]).toBe('Kick');
+    expect(names('kick')).toEqual(expect.arrayContaining(['808 Boom', 'Hard Kick']));
+    expect(names('sci-fi')).toEqual(expect.arrayContaining(['Riser', 'Sonar Ping', 'Glitch']));
+    expect(names('break')).toEqual(['Amen Break']);
+  });
+
+  it('requires every word to match and allows loose spelling', () => {
+    expect(names('fx laser')).toEqual(['Laser Zap']);
+    expect(names('bass dnb')).toEqual(expect.arrayContaining(['Reese Bass', 'DnB Snare']));
+    expect(names('bass dnb')).not.toContain('Kick');
+    expect(names('lsr')).toContain('Laser Zap');
+    expect(names('zzzz')).toEqual([]);
+  });
+});
+
+describe('tap tempo', () => {
+  it('needs two taps, then averages the recent intervals', () => {
+    let r = tapTempo([], 10);
+    expect(r.bpm).toBeNull();
+    r = tapTempo(r.taps, 10.5);
+    expect(r.bpm).toBe(120);
+    r = tapTempo(r.taps, 11.0);
+    r = tapTempo(r.taps, 11.52);
+    expect(r.bpm).toBe(118);
+  });
+
+  it('starts over after a pause', () => {
+    const r = tapTempo([10, 10.5], 20);
+    expect(r).toEqual({ taps: [20], bpm: null });
+  });
+
+  it('keys B and Shift+B', () => {
+    expect(keyToAction(key('KeyB'), 'pad')).toEqual({ type: 'tapTempo' });
+    expect(keyToAction(key('KeyB', { shift: true }), 'step')).toEqual({ type: 'editTempo' });
+    expect(keyToAction(key('Slash'), 'step')).toEqual({ type: 'openBrowser' });
+    expect(keyToAction(key('Period'), 'pad')).toEqual({ type: 'variation', delta: 1 });
+  });
+
+  it('typed tempo is rounded and clamped', () => {
+    expect(reduce(blank(), { type: 'setTempo', bpm: 127.6 }).bpm).toBe(128);
+    expect(reduce(blank(), { type: 'setTempo', bpm: 5 }).bpm).toBe(60);
+    expect(reduce(blank(), { type: 'setTempo', bpm: NaN }).bpm).toBe(172);
   });
 });

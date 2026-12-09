@@ -194,7 +194,7 @@ kbd {
   --hue: 190;
   --track: hsl(var(--hue) 90% 62%);
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 260px 1fr;
   gap: 16px;
   align-items: center;
   transition: opacity 0.15s;
@@ -261,8 +261,11 @@ kbd {
   line-height: 16px;
   text-align: center;
   border-radius: 3px;
-  color: var(--dim);
-  opacity: 0.4;
+  display: none; /* only shown while active, to leave room for sound names */
+}
+
+.badge.active {
+  display: block;
 }
 
 .badge.mute.active {
@@ -278,7 +281,8 @@ kbd {
 }
 
 .vol {
-  width: 40px;
+  flex-shrink: 0;
+  width: 32px;
   height: 4px;
   border-radius: 2px;
   background: var(--cell);
@@ -410,4 +414,206 @@ kbd {
   margin: 20px 0 0;
   color: var(--dim);
   font-size: 12px;
+}
+
+/* ---------- track sound labels ---------- */
+
+.head .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.head .var {
+  font-size: 11px;
+  color: var(--track);
+  opacity: 0.85;
+}
+
+.head.missing .name {
+  text-decoration: line-through;
+  color: #f0566a;
+}
+
+/* ---------- tempo entry / tap ---------- */
+
+.bpm {
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 0 4px;
+}
+
+.bpm-input {
+  display: none;
+  width: 64px;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text);
+  background: var(--cell);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.bpm.editing b {
+  display: none;
+}
+
+.bpm.editing .bpm-input {
+  display: inline-block;
+}
+
+.bpm.pulse {
+  animation: pulse 0.2s ease-out;
+}
+
+@keyframes pulse {
+  from {
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+}
+
+/* ---------- toast ---------- */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translate(-50%, 12px);
+  padding: 10px 18px;
+  border-radius: 8px;
+  background: #1d2230;
+  border: 1px solid #2f3647;
+  font-size: 14px;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.2s,
+    transform 0.2s;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ---------- sound browser ---------- */
+
+.browser {
+  position: fixed;
+  inset: 0;
+  display: none;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 10vh;
+  background: rgb(0 0 0 / 0.5);
+  backdrop-filter: blur(3px);
+}
+
+.browser.open {
+  display: flex;
+}
+
+.browser-panel {
+  width: min(640px, 92vw);
+  background: var(--panel);
+  border: 1px solid #2a3040;
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.browser-title {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.browser-title b {
+  color: var(--accent);
+}
+
+.browser-search {
+  font: inherit;
+  font-size: 18px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid #2f3647;
+  border-radius: 8px;
+  padding: 10px 12px;
+  outline: none;
+}
+
+.browser-search:focus {
+  border-color: var(--accent);
+}
+
+.browser-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 48vh;
+  overflow-y: auto;
+}
+
+.browser-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.browser-list li.active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: #fff;
+}
+
+.browser-list li.empty {
+  color: var(--dim);
+  cursor: default;
+}
+
+.item-name {
+  flex: 1;
+}
+
+.item-meta {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.item-cat {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+
+.cat-drums {
+  color: #5ec8f0;
+}
+
+.cat-bass {
+  color: #7ef05e;
+}
+
+.cat-fx {
+  color: #d46bff;
+}
+
+.cat-samples {
+  color: #f0c839;
+}
+
+.browser-foot {
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.browser-foot kbd {
+  color: var(--text);
 }

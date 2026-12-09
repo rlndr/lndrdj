@@ -1,4 +1,5 @@
-import { type VoiceId, isVoiceId } from './audio/voices';
+import { isSampleId } from './audio/samples';
+import { type SynthId, isSynthId, soundDef } from './audio/sounds';
 
 export const STEPS = 16;
 export const PATTERN_NAMES = ['A', 'B', 'C', 'D'] as const;
@@ -13,8 +14,12 @@ export type Pattern = StepValue[][];
 export type Mode = 'step' | 'pad';
 
 export interface Track {
+  /** Display name: the synth's or sample's name. */
   name: string;
-  voice: VoiceId;
+  /** A synth id from the library, or a "sample:…" id of an imported sample. */
+  sound: string;
+  /** Synths: variation number (0 = original). Samples: transpose in semitones. */
+  variation: number;
   volume: number; // 0..1
   muted: boolean;
   solo: boolean;
@@ -42,16 +47,15 @@ export interface AppState {
 export const MIN_BPM = 60;
 export const MAX_BPM = 200;
 
-const DEFAULT_TRACKS: Array<[string, VoiceId]> = [
-  ['Kick', 'kick'],
-  ['Snare', 'snare'],
-  ['Clap', 'clap'],
-  ['Hat', 'hat'],
-  ['Open Hat', 'openhat'],
-  ['Tom', 'tom'],
-  ['Reese', 'reese'],
-  ['Zap', 'zap'],
-];
+const DEFAULT_SOUNDS: SynthId[] = ['kick', 'snare', 'clap', 'hat', 'openhat', 'tom', 'reese', 'zap'];
+
+export const MAX_VARIATION = 999;
+export const MAX_TRANSPOSE = 24;
+
+/** Clamps a variation to what the sound supports: 0..999 for synths, ±24 semitones for samples. */
+export function clampVariation(sound: string, variation: number): number {
+  return isSampleId(sound) ? clamp(variation, -MAX_TRANSPOSE, MAX_TRANSPOSE) : clamp(variation, 0, MAX_VARIATION);
+}
 
 // Starter patterns (x = on, X = accent, . = off), one string per track.
 const STARTER_A = [
@@ -84,11 +88,18 @@ export function emptyPattern(trackCount: number): Pattern {
 }
 
 export function createInitialState(): AppState {
-  const n = DEFAULT_TRACKS.length;
+  const n = DEFAULT_SOUNDS.length;
   return {
     bpm: 172, // drum & bass tempo
     playing: false,
-    tracks: DEFAULT_TRACKS.map(([name, voice]) => ({ name, voice, volume: 0.8, muted: false, solo: false })),
+    tracks: DEFAULT_SOUNDS.map((sound) => ({
+      name: soundDef(sound).name,
+      sound,
+      variation: 0,
+      volume: 0.8,
+      muted: false,
+      solo: false,
+    })),
     patterns: [STARTER_A.map(parsePattern), STARTER_B.map(parsePattern), emptyPattern(n), emptyPattern(n)],
     pattern: 0,
     queued: null,
@@ -122,7 +133,7 @@ export function isAudible(state: AppState, index: number): boolean {
 const STORAGE_KEY = 'lndrdj:autosave:v1';
 
 interface SavedState {
-  version: 2;
+  version: 3;
   bpm: number;
   tracks: Track[];
   patterns: Pattern[];
@@ -130,9 +141,16 @@ interface SavedState {
 
 export function serialize(state: AppState): string {
   const saved: SavedState = {
-    version: 2,
+    version: 3,
     bpm: state.bpm,
-    tracks: state.tracks.map(({ name, voice, volume, muted, solo }) => ({ name, voice, volume, muted, solo })),
+    tracks: state.tracks.map(({ name, sound, variation, volume, muted, solo }) => ({
+      name,
+      sound,
+      variation,
+      volume,
+      muted,
+      solo,
+    })),
     patterns: state.patterns,
   };
   return JSON.stringify(saved);
@@ -143,16 +161,20 @@ function sanitizeSteps(raw: unknown): StepValue[] {
   return Array.from({ length: STEPS }, (_, s): StepValue => (steps[s] === 2 ? 2 : steps[s] === 1 ? 1 : 0));
 }
 
+/** A sound id is valid if it's a built-in synth or looks like an imported sample (which may be missing). */
+const isValidSound = (s: unknown): s is string => isSynthId(s) || (typeof s === 'string' && isSampleId(s));
+
 /**
  * Returns null if the data is missing or unrecognisable, so callers fall back to defaults.
- * Accepts version 1 saves (one pattern stored on the tracks) and loads them into pattern A.
+ * Migrates older saves: v1 (one pattern stored on the tracks → pattern A) and
+ * v1/v2 (`voice` field → `sound`, variation 0).
  */
 export function deserialize(json: string | null): AppState | null {
   if (!json) return null;
   try {
     // Untrusted input: every field is checked below before use.
     const saved = JSON.parse(json) as any;
-    if (!saved || (saved.version !== 1 && saved.version !== 2) || !Array.isArray(saved.tracks)) return null;
+    if (!saved || ![1, 2, 3].includes(saved.version) || !Array.isArray(saved.tracks)) return null;
     const base = createInitialState();
     const n = base.tracks.length;
 
@@ -161,9 +183,14 @@ export function deserialize(json: string | null): AppState | null {
       const t = saved.tracks[i];
       if (!t || typeof t !== 'object') return def;
       const volume = Number(t.volume);
+      const rawSound = saved.version >= 3 ? t.sound : t.voice;
+      const sound = isValidSound(rawSound) ? rawSound : def.sound;
+      const variation = Math.round(Number(t.variation)) || 0;
       return {
-        name: typeof t.name === 'string' ? t.name : def.name,
-        voice: isVoiceId(t.voice) ? t.voice : def.voice,
+        // Unknown sounds fall back to the default, so take its name too.
+        name: sound === rawSound && typeof t.name === 'string' ? t.name : def.name,
+        sound,
+        variation: clampVariation(sound, variation),
         volume: Number.isFinite(volume) ? clamp(volume, 0, 1) : def.volume,
         muted: Boolean(t.muted),
         solo: Boolean(t.solo),

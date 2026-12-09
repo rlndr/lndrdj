@@ -34,6 +34,13 @@ export const HELP: Array<[string, Array<[string, string]>]> = [
     ['Tab', 'Switch Step / Pad mode'],
     ['` (backtick)', 'Arm recording (pad hits are written into the pattern)'],
     ['- / =', 'Tempo −1 / +1 (hold Shift for ±10)'],
+    ['B', 'Tap tempo (tap in time, 2+ taps)'],
+    ['Shift + B', 'Type a tempo (or click the BPM)'],
+  ]],
+  ['Sounds', [
+    ['/', 'Browse sounds: type to search, ↑↓ preview, Enter load'],
+    [', / .', 'Previous / next variation (samples: pitch −1 / +1)'],
+    ['O', 'Import audio files onto the track (or drag them onto a track)'],
   ]],
   ['Patterns', [
     ['Z X C V', 'Switch to pattern A–D (on the next bar while playing)'],
@@ -110,7 +117,11 @@ export function keyToAction(k: KeyInput, mode: Mode): Action | null {
     case 'KeyM': return { type: 'mute' };
     case 'KeyN': return { type: 'solo' };
     case 'Backspace': return { type: k.shift ? 'clearAll' : 'clearTrack' };
-    case 'Slash': return k.shift ? { type: 'toggleHelp' } : null;
+    case 'Slash': return { type: k.shift ? 'toggleHelp' : 'openBrowser' };
+    case 'Comma': return { type: 'variation', delta: -1 };
+    case 'Period': return { type: 'variation', delta: 1 };
+    case 'KeyO': return { type: 'importFiles' };
+    case 'KeyB': return { type: k.shift ? 'editTempo' : 'tapTempo' };
     case 'Escape': return { type: 'closeHelp' };
   }
   return null;

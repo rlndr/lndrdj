@@ -1,4 +1,4 @@
-import { type AppState, type Pattern, type StepValue, STEPS, MIN_BPM, MAX_BPM, clamp } from './state';
+import { type AppState, type Pattern, type StepValue, STEPS, MIN_BPM, MAX_BPM, clamp, clampVariation } from './state';
 
 export type Action =
   | { type: 'togglePlay' }
@@ -19,6 +19,16 @@ export type Action =
   /** Bar line reached: the queued pattern takes over. */
   | { type: 'launchQueued' }
   | { type: 'tempo'; delta: number }
+  | { type: 'setTempo'; bpm: number }
+  /** Load a sound onto a track (resets its variation). */
+  | { type: 'assignSound'; track: number; sound: string; name: string }
+  /** Next/previous variation of the selected track's sound (transpose for samples). */
+  | { type: 'variation'; delta: number }
+  // UI commands handled outside the reducer:
+  | { type: 'openBrowser' }
+  | { type: 'importFiles' }
+  | { type: 'tapTempo' }
+  | { type: 'editTempo' }
   | { type: 'volume'; delta: number }
   | { type: 'mute' }
   | { type: 'solo' }
@@ -107,6 +117,23 @@ export function reduce(state: AppState, action: Action): AppState {
       return state.queued === null ? state : { ...state, pattern: state.queued, queued: null };
     case 'tempo':
       return { ...state, bpm: clamp(state.bpm + action.delta, MIN_BPM, MAX_BPM) };
+    case 'setTempo':
+      return Number.isFinite(action.bpm) ? { ...state, bpm: clamp(Math.round(action.bpm), MIN_BPM, MAX_BPM) } : state;
+    case 'assignSound': {
+      const { track, sound, name } = action;
+      if (track < 0 || track >= n) return state;
+      return {
+        ...state,
+        tracks: state.tracks.map((t, i) => (i === track ? { ...t, sound, name, variation: 0 } : t)),
+      };
+    }
+    case 'variation':
+      return updateTrack(state, (t) => ({ ...t, variation: clampVariation(t.sound, t.variation + action.delta) }));
+    case 'openBrowser':
+    case 'importFiles':
+    case 'tapTempo':
+    case 'editTempo':
+      return state;
     case 'volume':
       return updateTrack(state, (t) => ({ ...t, volume: Math.round(clamp(t.volume + action.delta, 0, 1) * 100) / 100 }));
     case 'mute':

@@ -104,7 +104,7 @@ export class Scheduler {
       state.patterns[state.pattern].forEach((steps, track) => {
         const value = steps[this.step];
         if (!value || this.skipOnce.delete(`${track}:${this.step}`)) return;
-        this.engine.trigger(track, state.tracks[track].voice, this.nextTime, VELOCITY[value]);
+        this.engine.trigger(track, state.tracks[track], this.nextTime, VELOCITY[value]);
       });
       // Any skip for this step that didn't match a note is stale now.
       for (let t = 0; t < state.tracks.length; t++) this.skipOnce.delete(`${t}:${this.step}`);

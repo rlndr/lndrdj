@@ -1,9 +1,13 @@
-import { type AppState, PATTERN_NAMES, STEPS, isAudible, patternHasNotes, stepsOf } from './state';
+import { isSampleId } from './audio/samples';
+import { type AppState, MAX_BPM, MIN_BPM, PATTERN_NAMES, STEPS, isAudible, patternHasNotes, stepsOf } from './state';
 import { HELP, PAD_KEYS, PATTERN_KEYS, STEP_KEYS, keyLabel } from './keymap';
 
 export interface UIHandlers {
   onCellClick(track: number, step: number, shift: boolean): void;
   onTrackClick(track: number): void;
+  onSetTempo(bpm: number): void;
+  /** True if a track's sound is an imported sample that isn't available. */
+  isMissing(sound: string): boolean;
 }
 
 export interface UI {
@@ -12,6 +16,19 @@ export interface UI {
   setPlayhead(step: number | null, state: AppState): void;
   /** Flash a track's name (it just played). */
   flash(track: number): void;
+  /** Show a text box to type the tempo. */
+  editTempo(): void;
+  /** Visual tick on the tempo (tap tempo feedback). */
+  pulseTempo(): void;
+  /** Brief message at the bottom of the screen. */
+  toast(message: string): void;
+}
+
+/** "v3" for synth variations, "+2st" for transposed samples, "" for the original. */
+function variationLabel(sound: string, variation: number): string {
+  if (variation === 0) return '';
+  if (isSampleId(sound)) return `${variation > 0 ? '+' : ''}${variation}st`;
+  return `v${variation}`;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
@@ -31,6 +48,13 @@ export function createUI(root: HTMLElement, state: AppState, handlers: UIHandler
   const playEl = el('div', 'play');
   const recEl = el('div', 'rec', '● REC');
   const bpmEl = el('div', 'bpm');
+  const bpmValue = el('b');
+  const bpmInput = el('input', 'bpm-input');
+  bpmInput.type = 'number';
+  bpmInput.min = String(MIN_BPM);
+  bpmInput.max = String(MAX_BPM);
+  bpmEl.append(bpmValue, bpmInput, ' BPM');
+  bpmEl.title = 'Click or press Shift+B to type a tempo';
   const stepEl = el('div', 'step-counter');
 
   const patternsEl = el('div', 'patterns');
@@ -50,23 +74,30 @@ export function createUI(root: HTMLElement, state: AppState, handlers: UIHandler
   const grid = el('section', 'grid');
   const heads: HTMLElement[] = [];
   const headKeys: HTMLElement[] = [];
+  const names: HTMLElement[] = [];
+  const varLabels: HTMLElement[] = [];
   const volBars: HTMLElement[] = [];
   const badges: Array<{ mute: HTMLElement; solo: HTMLElement }> = [];
   const rows: HTMLElement[] = [];
   const cells: HTMLElement[][] = [];
 
-  state.tracks.forEach((track, t) => {
+  state.tracks.forEach((_, t) => {
     const row = el('div', 'row');
+    row.dataset.track = String(t); // drop target for audio files
     row.style.setProperty('--hue', String((t * 47 + 190) % 360));
 
     const head = el('div', 'head');
     const key = el('kbd', 'key');
+    const name = el('span', 'name');
+    const varLabel = el('span', 'var');
     const vol = el('div', 'vol');
     const volBar = el('div', 'vol-bar');
     vol.append(volBar);
     const mute = el('span', 'badge mute', 'M');
     const solo = el('span', 'badge solo', 'S');
-    head.append(key, el('span', 'name', track.name), mute, solo, vol);
+    head.append(key, name, varLabel, mute, solo, vol);
+    names.push(name);
+    varLabels.push(varLabel);
     head.addEventListener('mousedown', (e) => {
       e.preventDefault();
       handlers.onTrackClick(t);
@@ -121,8 +152,37 @@ export function createUI(root: HTMLElement, state: AppState, handlers: UIHandler
   panel.append(columns, el('p', 'help-foot', 'Your patterns autosave in this browser.'));
   help.append(panel);
 
-  root.append(header, grid, help);
+  const toastEl = el('div', 'toast');
+  root.append(header, grid, help, toastEl);
 
+  // ---- tempo entry ----
+  function finishTempo(apply: boolean): void {
+    if (!bpmEl.classList.contains('editing')) return;
+    bpmEl.classList.remove('editing');
+    const bpm = Number(bpmInput.value);
+    if (apply && bpmInput.value.trim() !== '' && Number.isFinite(bpm)) handlers.onSetTempo(bpm);
+    bpmInput.blur();
+  }
+  function editTempo(): void {
+    bpmEl.classList.add('editing');
+    bpmInput.value = bpmValue.textContent ?? '';
+    bpmInput.focus();
+    bpmInput.select();
+  }
+  bpmInput.addEventListener('keydown', (e) => {
+    e.stopPropagation(); // typing digits must not trigger shortcuts
+    if (e.key === 'Enter') finishTempo(true);
+    else if (e.key === 'Escape') finishTempo(false);
+  });
+  bpmInput.addEventListener('blur', () => finishTempo(true));
+  bpmEl.addEventListener('animationend', () => bpmEl.classList.remove('pulse'));
+  bpmEl.addEventListener('mousedown', (e) => {
+    if (e.target === bpmInput) return;
+    e.preventDefault();
+    editTempo();
+  });
+
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let playhead: number | null = null;
   let lastMode: AppState['mode'] | null = null;
 
@@ -136,13 +196,27 @@ export function createUI(root: HTMLElement, state: AppState, handlers: UIHandler
 
   return {
     flash,
+    editTempo,
+
+    pulseTempo() {
+      bpmEl.classList.remove('pulse');
+      void bpmEl.offsetWidth;
+      bpmEl.classList.add('pulse');
+    },
+
+    toast(message) {
+      toastEl.textContent = message;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
+    },
 
     render(s) {
       playEl.textContent = s.playing ? '■ PLAYING' : '▶ STOPPED';
       playEl.classList.toggle('on', s.playing);
       recEl.classList.toggle('armed', s.recording);
       recEl.classList.toggle('live', s.recording && s.playing);
-      bpmEl.innerHTML = `<b>${s.bpm}</b> BPM`;
+      bpmValue.textContent = String(s.bpm);
       help.classList.toggle('open', s.showHelp);
 
       patternSlots.forEach((slot, i) => {
@@ -160,6 +234,10 @@ export function createUI(root: HTMLElement, state: AppState, handlers: UIHandler
       }
 
       s.tracks.forEach((track, t) => {
+        names[t].textContent = track.name;
+        names[t].title = track.name;
+        varLabels[t].textContent = variationLabel(track.sound, track.variation);
+        heads[t].classList.toggle('missing', handlers.isMissing(track.sound));
         heads[t].classList.toggle('selected', t === s.track);
         rows[t].classList.toggle('selected', t === s.track);
         rows[t].classList.toggle('silent', !isAudible(s, t));
