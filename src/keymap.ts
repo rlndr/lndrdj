@@ -31,7 +31,7 @@ export interface KeyInput {
 export const HELP: Array<[string, Array<[string, string]>]> = [
   ['Transport', [
     ['Space', 'Play / stop'],
-    ['Tab', 'Switch Step / Pad mode'],
+    ['Tab', 'Switch Step / Pad / Slice mode'],
     ['` (backtick)', 'Arm recording (pad hits are written into the pattern)'],
     ['- / =', 'Tempo −1 / +1 (hold Shift for ±10)'],
     ['B', 'Tap tempo (tap in time, 2+ taps)'],
@@ -63,6 +63,12 @@ export const HELP: Array<[string, Array<[string, string]>]> = [
   ['Pad mode', [
     ['A S D F G H J K', 'Play tracks 1–8'],
     ['Q W E R T Y U I', 'Play tracks 1–8 accented (or hold Shift)'],
+  ]],
+  ['Break slicer (sample tracks)', [
+    ['L', 'Slice the track: 8 → 16 → off'],
+    ['Shift + L', 'Change bar length (if the break plays too fast/slow)'],
+    ['; / \'', 'Previous / next slice for the step at the cursor'],
+    ['Slice mode', 'The 16 step keys play slices 1–16 (Shift = accent)'],
   ]],
   ['Other', [
     ['?  /  Esc', 'Show / close this help'],
@@ -97,6 +103,9 @@ export function keyToAction(k: KeyInput, mode: Mode): Action | null {
     const step = STEP_KEYS.indexOf(k.code);
     if (step >= 0) return { type: 'toggleStep', step, accent: k.shift };
     if (k.code === 'Enter') return { type: 'toggleCursorStep', accent: k.shift };
+  } else if (mode === 'slice') {
+    const slice = STEP_KEYS.indexOf(k.code);
+    if (slice >= 0) return { type: 'slicePad', slice, accent: k.shift };
   } else {
     const pad = PAD_KEYS.indexOf(k.code);
     if (pad >= 0) return { type: 'pad', track: pad, accent: k.shift };
@@ -122,6 +131,9 @@ export function keyToAction(k: KeyInput, mode: Mode): Action | null {
     case 'Period': return { type: 'variation', delta: 1 };
     case 'KeyO': return { type: 'importFiles' };
     case 'KeyB': return { type: k.shift ? 'editTempo' : 'tapTempo' };
+    case 'KeyL': return { type: k.shift ? 'cycleBars' : 'cycleSlicing' };
+    case 'Semicolon': return { type: 'nudgeSlice', delta: -1 };
+    case 'Quote': return { type: 'nudgeSlice', delta: 1 };
     case 'Escape': return { type: 'closeHelp' };
   }
   return null;

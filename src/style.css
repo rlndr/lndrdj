@@ -617,3 +617,19 @@ kbd {
 .browser-foot kbd {
   color: var(--text);
 }
+
+/* ---------- break slicer ---------- */
+
+/* Slice numbers inside the active cells of a sliced track. */
+.row.sliced .cell {
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: rgb(0 0 0 / 0.7);
+}
+
+.slice-mode .mode {
+  border-color: #d46bff;
+  color: #d46bff;
+}

@@ -1,4 +1,4 @@
-import { type AppState, STEPS } from '../state';
+import { type AppState, STEPS, isSliced, sliceAt } from '../state';
 import type { AudioEngine } from './engine';
 
 const LOOKAHEAD = 0.1; // seconds of audio scheduled ahead of the clock
@@ -101,10 +101,12 @@ export class Scheduler {
       const state = this.getState();
       const duration = 60 / state.bpm / 4; // 16th notes
 
-      state.patterns[state.pattern].forEach((steps, track) => {
+      state.patterns[state.pattern].steps.forEach((steps, track) => {
         const value = steps[this.step];
         if (!value || this.skipOnce.delete(`${track}:${this.step}`)) return;
-        this.engine.trigger(track, state.tracks[track], this.nextTime, VELOCITY[value]);
+        const t = state.tracks[track];
+        const hit = isSliced(t) ? { slice: sliceAt(state, track, this.step), bpm: state.bpm } : undefined;
+        this.engine.trigger(track, t, this.nextTime, VELOCITY[value], hit);
       });
       // Any skip for this step that didn't match a note is stale now.
       for (let t = 0; t < state.tracks.length; t++) this.skipOnce.delete(`${t}:${this.step}`);

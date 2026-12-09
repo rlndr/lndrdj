@@ -1,5 +1,16 @@
 import { isSampleId } from './audio/samples';
-import { type AppState, MAX_BPM, MIN_BPM, PATTERN_NAMES, STEPS, isAudible, patternHasNotes, stepsOf } from './state';
+import {
+  type AppState,
+  MAX_BPM,
+  MIN_BPM,
+  PATTERN_NAMES,
+  STEPS,
+  isAudible,
+  isSliced,
+  patternHasNotes,
+  sliceAt,
+  stepsOf,
+} from './state';
 import { HELP, PAD_KEYS, PATTERN_KEYS, STEP_KEYS, keyLabel } from './keymap';
 
 export interface UIHandlers {
@@ -227,16 +238,24 @@ export function createUI(root: HTMLElement, state: AppState, handlers: UIHandler
 
       if (s.mode !== lastMode) {
         lastMode = s.mode;
-        modeEl.textContent = s.mode === 'step' ? 'STEP MODE' : 'PAD MODE';
+        modeEl.textContent = `${s.mode.toUpperCase()} MODE`;
         root.classList.toggle('pad-mode', s.mode === 'pad');
-        // Track heads show the key that selects (step mode) or plays (pad mode) them.
-        headKeys.forEach((k, t) => (k.textContent = s.mode === 'step' ? String(t + 1) : keyLabel(PAD_KEYS[t])));
+        root.classList.toggle('slice-mode', s.mode === 'slice');
+        // Track heads show the key that selects (step/slice mode) or plays (pad mode) them.
+        headKeys.forEach((k, t) => (k.textContent = s.mode === 'pad' ? keyLabel(PAD_KEYS[t]) : String(t + 1)));
       }
 
       s.tracks.forEach((track, t) => {
+        const sliced = isSliced(track);
         names[t].textContent = track.name;
         names[t].title = track.name;
-        varLabels[t].textContent = variationLabel(track.sound, track.variation);
+        varLabels[t].textContent = [
+          sliced ? `✂${track.slices}·${track.bars}bar` : '',
+          variationLabel(track.sound, track.variation),
+        ]
+          .filter(Boolean)
+          .join(' ');
+        rows[t].classList.toggle('sliced', sliced);
         heads[t].classList.toggle('missing', handlers.isMissing(track.sound));
         heads[t].classList.toggle('selected', t === s.track);
         rows[t].classList.toggle('selected', t === s.track);
@@ -248,7 +267,10 @@ export function createUI(root: HTMLElement, state: AppState, handlers: UIHandler
           const c = cells[t][i];
           c.classList.toggle('on', v > 0);
           c.classList.toggle('accent', v === 2);
-          c.classList.toggle('cursor', t === s.track && i === s.cursor && s.mode === 'step');
+          c.classList.toggle('cursor', t === s.track && i === s.cursor && s.mode !== 'pad');
+          // Sliced tracks show which slice each step plays.
+          const label = sliced && v > 0 ? String(sliceAt(s, t, i) + 1) : '';
+          if (c.textContent !== label) c.textContent = label;
         });
       });
     },

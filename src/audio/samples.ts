@@ -5,14 +5,19 @@
  */
 
 export const SAMPLE_PREFIX = 'sample:';
+/** Samples from the project's samples/ folder are identified by their path, so saves keep working. */
+const PROJECT_PREFIX = 'sample:file:';
 
 export const isSampleId = (id: string): boolean => id.startsWith(SAMPLE_PREFIX);
+export const isProjectSample = (id: string): boolean => id.startsWith(PROJECT_PREFIX);
 
 export interface SampleInfo {
   id: string;
   name: string;
   /** Seconds. */
   duration: number;
+  /** samples/ subfolder ("breaks/jungle"), for project samples. */
+  folder?: string;
 }
 
 interface SampleRecord {
@@ -78,7 +83,32 @@ export class SampleLibrary {
     return this.add(record.id, record.name, buffer);
   }
 
+  /**
+   * Loads audio files from the project's samples/ folder.
+   * `files` maps a path like "/samples/breaks/amen.wav" to a fetchable URL.
+   * Returns the names of files that couldn't be decoded.
+   */
+  async loadProject(files: Record<string, string>): Promise<string[]> {
+    const failed: string[] = [];
+    await Promise.all(
+      Object.entries(files).map(async ([path, url]) => {
+        const rel = path.replace(/^\/?samples\//, '');
+        const parts = rel.split('/');
+        const file = parts.pop()!;
+        try {
+          const data = await (await fetch(url)).arrayBuffer();
+          const buffer = await this.ctx.decodeAudioData(data);
+          this.add(PROJECT_PREFIX + rel, sampleName(file), buffer, parts.join('/') || undefined);
+        } catch {
+          failed.push(rel);
+        }
+      }),
+    );
+    return failed;
+  }
+
   async remove(id: string): Promise<void> {
+    if (isProjectSample(id)) throw new Error('Project samples are removed by deleting the file from samples/');
     await request((await this.store('readwrite')).delete(id));
     this.buffers.delete(id);
     this.infos.delete(id);
@@ -96,12 +126,59 @@ export class SampleLibrary {
     return [...this.infos.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  private add(id: string, name: string, buffer: AudioBuffer): SampleInfo {
-    const info = { id, name, duration: buffer.duration };
+  private add(id: string, name: string, buffer: AudioBuffer, folder?: string): SampleInfo {
+    const info: SampleInfo = { id, name, duration: buffer.duration, folder };
     this.buffers.set(id, buffer);
     this.infos.set(id, info);
     return info;
   }
+}
+
+export interface SliceSpec {
+  /** Which slice to play. */
+  index: number;
+  /** How many equal slices the sample is cut into. */
+  count: number;
+  /** Playback rate: fits the sample to the tempo, times any transpose. */
+  rate: number;
+}
+
+/**
+ * Plays one slice of a sample with tiny fades at both ends (slices start and end
+ * mid-waveform, which would otherwise click). Returns a handle so the next slice
+ * on the same track can cut this one off.
+ */
+export function playSlice(
+  ctx: BaseAudioContext,
+  out: AudioNode,
+  buffer: AudioBuffer,
+  slice: SliceSpec,
+  t: number,
+  vel: number,
+): { choke(time: number): void } {
+  const sliceLen = buffer.duration / slice.count;
+  const heard = sliceLen / slice.rate; // seconds of real time the slice lasts
+  const fade = Math.min(0.004, heard / 4);
+
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.playbackRate.value = slice.rate;
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(vel, t + fade);
+  env.gain.setValueAtTime(vel, t + heard - fade);
+  env.gain.linearRampToValueAtTime(0, t + heard);
+  const choke = ctx.createGain();
+  src.connect(env).connect(choke).connect(out);
+  src.start(t, slice.index * sliceLen);
+  src.stop(t + heard + 0.01);
+  return {
+    choke(time) {
+      if (time >= t + heard) return;
+      choke.gain.setValueAtTime(1, time);
+      choke.gain.linearRampToValueAtTime(0, time + 0.004);
+    },
+  };
 }
 
 /** Plays a sample, transposed by `semitones`. */

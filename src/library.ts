@@ -1,4 +1,4 @@
-import type { SampleInfo } from './audio/samples';
+import { type SampleInfo, isProjectSample } from './audio/samples';
 import { SOUNDS, type SoundDef } from './audio/sounds';
 
 /** One entry in the sound browser: a built-in synth or an imported sample. */
@@ -9,6 +9,8 @@ export interface LibraryItem {
   tags: string;
   /** Imported samples only. */
   duration?: number;
+  /** Samples from the project's samples/ folder: their subfolder ("" at the top level). */
+  folder?: string;
 }
 
 export function libraryItems(samples: SampleInfo[]): LibraryItem[] {
@@ -22,8 +24,10 @@ export function libraryItems(samples: SampleInfo[]): LibraryItem[] {
     id: s.id,
     name: s.name,
     category: 'Samples',
-    tags: 'sample imported user',
+    // Subfolder names are searchable: samples/breaks/x.wav matches "breaks".
+    tags: `sample imported user ${s.folder?.replaceAll('/', ' ') ?? ''}`.trim(),
     duration: s.duration,
+    folder: isProjectSample(s.id) ? (s.folder ?? '') : undefined,
   }));
   return [...imported, ...synths];
 }

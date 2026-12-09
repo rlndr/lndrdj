@@ -4,9 +4,21 @@ import { nearestStep } from './audio/scheduler';
 import { SOUNDS } from './audio/sounds';
 import { createVary } from './audio/vary';
 import { libraryItems, search } from './library';
+import { bpmFromName, fitRate, guessBars, sourceBpm } from './slicer';
 import { tapTempo } from './tempo';
 import { type KeyInput, keyToAction } from './keymap';
-import { type AppState, MAX_BPM, createInitialState, deserialize, isAudible, serialize, stepsOf } from './state';
+import {
+  type AppState,
+  AUTO,
+  MAX_BPM,
+  createInitialState,
+  deserialize,
+  isAudible,
+  naturalSlice,
+  serialize,
+  sliceAt,
+  stepsOf,
+} from './state';
 
 const key = (code: string, mods: Partial<KeyInput> = {}): KeyInput => ({
   code,
@@ -86,8 +98,8 @@ describe('reducer', () => {
 
   it('edits only the active pattern', () => {
     const s = run(blank(), { type: 'selectPattern', index: 2, copy: false }, { type: 'toggleStep', step: 0, accent: false });
-    expect(s.patterns[2][0][0]).toBe(1);
-    expect(s.patterns[0][0][0]).toBe(0);
+    expect(s.patterns[2].steps[0][0]).toBe(1);
+    expect(s.patterns[0].steps[0][0]).toBe(0);
   });
 
   it('wraps the cursor and track selection', () => {
@@ -146,10 +158,10 @@ describe('patterns', () => {
   it('shift-copy duplicates the current pattern into the target without sharing arrays', () => {
     let s = run(blank(), { type: 'toggleStep', step: 5, accent: true }, { type: 'selectPattern', index: 1, copy: true });
     expect(s.pattern).toBe(1);
-    expect(s.patterns[1][0][5]).toBe(2);
+    expect(s.patterns[1].steps[0][5]).toBe(2);
     s = reduce(s, { type: 'toggleStep', step: 5, accent: false });
-    expect(s.patterns[1][0][5]).toBe(0);
-    expect(s.patterns[0][0][5]).toBe(2);
+    expect(s.patterns[1].steps[0][5]).toBe(0);
+    expect(s.patterns[0].steps[0][5]).toBe(2);
   });
 });
 
@@ -255,8 +267,8 @@ describe('persistence', () => {
     const v1 = { version: 1, bpm: 140, tracks: [{ name: 'Kick', voice: 'kick', steps: [1, 0, 2], volume: 0.5 }] };
     const loaded = deserialize(JSON.stringify(v1))!;
     expect(loaded.bpm).toBe(140);
-    expect(loaded.patterns[0][0].slice(0, 3)).toEqual([1, 0, 2]);
-    expect(loaded.patterns[1].flat().every((v) => v === 0)).toBe(true);
+    expect(loaded.patterns[0].steps[0].slice(0, 3)).toEqual([1, 0, 2]);
+    expect(loaded.patterns[1].steps.flat().every((v) => v === 0)).toBe(true);
     expect(loaded.tracks[0].volume).toBe(0.5);
   });
 
@@ -279,8 +291,8 @@ describe('persistence', () => {
     expect(loaded.tracks[0].name).toBe('Kick'); // unknown sound → default sound and its name
     expect(loaded.tracks[0].volume).toBe(0.8);
     expect(loaded.patterns).toHaveLength(4);
-    expect(loaded.patterns[0][0].slice(0, 3)).toEqual([2, 0, 0]);
-    expect(loaded.patterns[1]).toHaveLength(8);
+    expect(loaded.patterns[0].steps[0].slice(0, 3)).toEqual([2, 0, 0]);
+    expect(loaded.patterns[1].steps).toHaveLength(8);
   });
 
   it('migrates v2 `voice` to `sound` and keeps sample references and variations', () => {
@@ -402,5 +414,134 @@ describe('tap tempo', () => {
     expect(reduce(blank(), { type: 'setTempo', bpm: 127.6 }).bpm).toBe(128);
     expect(reduce(blank(), { type: 'setTempo', bpm: 5 }).bpm).toBe(60);
     expect(reduce(blank(), { type: 'setTempo', bpm: NaN }).bpm).toBe(172);
+  });
+});
+
+describe('break slicer', () => {
+  /** Blank state with a sample on track 6, sliced. */
+  function sliced(slices = 16, bars = 1) {
+    return run(
+      blank(),
+      { type: 'assignSound', track: 5, sound: 'sample:break', name: 'Break' },
+      { type: 'setSlicing', track: 5, slices, bars },
+      { type: 'selectTrack', track: 5 },
+    );
+  }
+
+  it('natural slices play the break straight through', () => {
+    expect([0, 1, 7, 15].map((s) => naturalSlice(s, 16, 1))).toEqual([0, 1, 7, 15]);
+    expect([0, 1, 2, 15].map((s) => naturalSlice(s, 8, 1))).toEqual([0, 0, 1, 7]);
+    // A 2-bar break covers 32 steps, so one bar of pattern walks through the first half.
+    expect([0, 2, 15].map((s) => naturalSlice(s, 16, 2))).toEqual([0, 1, 7]);
+  });
+
+  it('nudging changes the slice at the cursor, turning the step on, and wraps', () => {
+    let s = run(sliced(), { type: 'moveCursor', delta: 4 }, { type: 'nudgeSlice', delta: 1 });
+    expect(stepsOf(s, 5)[4]).toBe(1);
+    expect(sliceAt(s, 5, 4)).toBe(5); // natural 4, nudged +1
+    s = run(s, { type: 'nudgeSlice', delta: -6 });
+    expect(sliceAt(s, 5, 4)).toBe(15);
+  });
+
+  it('nudging does nothing on unsliced tracks', () => {
+    const s = blank();
+    expect(reduce(s, { type: 'nudgeSlice', delta: 1 })).toBe(s);
+  });
+
+  it('recorded slice hits store the slice', () => {
+    const s = reduce(sliced(), { type: 'recordHit', track: 5, step: 8, accent: false, slice: 3 });
+    expect(stepsOf(s, 5)[8]).toBe(1);
+    expect(sliceAt(s, 5, 8)).toBe(3);
+  });
+
+  it('clearing a track resets its slices to natural order', () => {
+    const s = run(sliced(), { type: 'recordHit', track: 5, step: 8, accent: false, slice: 3 }, { type: 'clearTrack' });
+    expect(s.patterns[0].slices[5][8]).toBe(AUTO);
+  });
+
+  it('Tab reaches slice mode only on a sliced track', () => {
+    let s = run(sliced(), { type: 'toggleMode' }, { type: 'toggleMode' });
+    expect(s.mode).toBe('slice');
+    s = reduce(s, { type: 'toggleMode' });
+    expect(s.mode).toBe('step');
+    s = run(blank(), { type: 'toggleMode' }, { type: 'toggleMode' });
+    expect(s.mode).toBe('step');
+  });
+
+  it('leaving a sliced track drops slice mode back to pad mode', () => {
+    let s = run(sliced(), { type: 'toggleMode' }, { type: 'toggleMode' }, { type: 'selectTrack', track: 0 });
+    expect(s.mode).toBe('pad');
+    s = run(sliced(), { type: 'toggleMode' }, { type: 'toggleMode' }, { type: 'setSlicing', track: 5, slices: 0, bars: 1 });
+    expect(s.mode).toBe('pad');
+  });
+
+  it('loading a new sound resets slicing; Shift+L cycles bars', () => {
+    let s = reduce(sliced(8, 1), { type: 'cycleBars' });
+    expect(s.tracks[5].bars).toBe(2);
+    s = run(s, { type: 'cycleBars' }, { type: 'cycleBars' }, { type: 'cycleBars' });
+    expect(s.tracks[5].bars).toBe(1);
+    s = reduce(s, { type: 'assignSound', track: 5, sound: 'kick', name: 'Kick' });
+    expect(s.tracks[5]).toMatchObject({ slices: 0, bars: 1 });
+  });
+
+  it('slice edits undo', () => {
+    let s = sliced();
+    let h = createHistory();
+    [s, h] = dispatch(s, h, { type: 'nudgeSlice', delta: 3 });
+    [s, h] = dispatch(s, h, { type: 'undo' });
+    expect(stepsOf(s, 5)[0]).toBe(0);
+    expect(s.patterns[0].slices[5][0]).toBe(AUTO);
+  });
+
+  it('copying a pattern copies its slices', () => {
+    const s = run(sliced(), { type: 'nudgeSlice', delta: 2 }, { type: 'selectPattern', index: 1, copy: true });
+    expect(sliceAt(s, 5, 0)).toBe(2);
+  });
+
+  it('slice keys in slice mode', () => {
+    expect(keyToAction(key('KeyQ'), 'slice')).toEqual({ type: 'slicePad', slice: 0, accent: false });
+    expect(keyToAction(key('KeyK', { shift: true }), 'slice')).toEqual({ type: 'slicePad', slice: 15, accent: true });
+    expect(keyToAction(key('KeyL'), 'step')).toEqual({ type: 'cycleSlicing' });
+    expect(keyToAction(key('KeyL', { shift: true }), 'pad')).toEqual({ type: 'cycleBars' });
+    expect(keyToAction(key('Quote'), 'slice')).toEqual({ type: 'nudgeSlice', delta: 1 });
+  });
+
+  it('reads tempo from file names', () => {
+    expect(bpmFromName('amen_136bpm')).toBe(136);
+    expect(bpmFromName('Funky Drummer 101 BPM')).toBe(101);
+    expect(bpmFromName('break-96-bpm-take2')).toBe(96);
+    expect(bpmFromName('think break')).toBeNull();
+    expect(bpmFromName('loop 5bpm')).toBeNull();
+  });
+
+  it('guesses bar length', () => {
+    expect(guessBars(60 / 90 * 4, null)).toBe(1); // 1 bar at 90
+    expect(guessBars((60 / 90) * 8, null)).toBe(2); // 2 bars at 90
+    // Ambiguous: 4 bars at 170 has the same length as 2 bars at 85; the guess picks 2 (Shift+L fixes it).
+    expect(guessBars((60 / 170) * 16, null)).toBe(2);
+    expect(guessBars((60 / 136) * 8, 136)).toBe(2); // name says 136: 2 bars
+  });
+
+  it('fits a break to the tempo', () => {
+    const oneBarAt90 = (60 / 90) * 4;
+    expect(fitRate(oneBarAt90, 1, 90)).toBeCloseTo(1);
+    expect(fitRate(oneBarAt90, 1, 180)).toBeCloseTo(2);
+    expect(sourceBpm(oneBarAt90, 1)).toBe(90);
+  });
+
+  it('saves and loads slicing, and migrates v3 patterns', () => {
+    const s = run(sliced(8, 2), { type: 'nudgeSlice', delta: 5 });
+    const loaded = deserialize(serialize(s))!;
+    expect(loaded.tracks[5]).toMatchObject({ sound: 'sample:break', slices: 8, bars: 2 });
+    expect(loaded.patterns).toEqual(s.patterns);
+
+    const v3 = { version: 3, bpm: 170, tracks: [], patterns: [[[1, 0, 2]]] };
+    const migrated = deserialize(JSON.stringify(v3))!;
+    expect(migrated.patterns[0].steps[0].slice(0, 3)).toEqual([1, 0, 2]);
+    expect(migrated.patterns[0].slices[0][0]).toBe(AUTO);
+
+    // Synth tracks can't be sliced; bad values are dropped.
+    const bad = { version: 4, bpm: 170, tracks: [{ sound: 'kick', slices: 16, bars: 3 }], patterns: [] };
+    expect(deserialize(JSON.stringify(bad))!.tracks[0]).toMatchObject({ slices: 0, bars: 1 });
   });
 });

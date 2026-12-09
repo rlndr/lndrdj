@@ -6,7 +6,17 @@ import { Scheduler, type StepEvent } from './audio/scheduler';
 import { createBrowser } from './browser';
 import { keyToAction } from './keymap';
 import { libraryItems } from './library';
-import { type AppState, createInitialState, isAudible, loadAutosave, saveAutosave, stepsOf } from './state';
+import { bpmFromName, guessBars, sourceBpm } from './slicer';
+import {
+  type AppState,
+  createInitialState,
+  isAudible,
+  isSliced,
+  loadAutosave,
+  saveAutosave,
+  sliceAt,
+  stepsOf,
+} from './state';
 import { tapTempo } from './tempo';
 import { createUI } from './ui';
 
@@ -43,8 +53,24 @@ const browser = createBrowser(document.body, {
     ui.render(state);
     ui.toast(`Deleted "${item.name}"`);
   },
+  onNotice: (message) => ui.toast(message),
   onClose: () => ui.render(state),
 });
+
+// ---------- project samples folder ----------
+
+/**
+ * Every audio file under samples/ (at the project root), as path → URL. Vite
+ * resolves this at build time and watches the folder in dev, so adding a file
+ * reloads the page with it in the library.
+ */
+const PROJECT_SAMPLES = import.meta.glob(
+  [
+    '/samples/**/*.{wav,mp3,ogg,flac,aif,aiff,m4a}',
+    '/samples/**/*.{WAV,MP3,OGG,FLAC,AIF,AIFF,M4A}',
+  ],
+  { query: '?url', import: 'default', eager: true },
+) as Record<string, string>;
 
 // ---------- importing audio files ----------
 
@@ -103,14 +129,53 @@ function scheduleSave(): void {
 
 let taps: number[] = [];
 
-/** Live pad hit: sound now, and while recording, write it into the pattern on the nearest step. */
-function playPad(track: number, accent: boolean): void {
-  engine.preview(track, state.tracks[track], accent ? 1 : 0.7);
+/** Plays what a step of a track would play (its slice, on sliced tracks). */
+function previewStep(track: number, step: number, velocity = 0.8): void {
+  const t = state.tracks[track];
+  const hit = isSliced(t) ? { slice: sliceAt(state, track, step), bpm: state.bpm } : undefined;
+  engine.preview(track, t, velocity, hit);
+}
+
+/**
+ * Live hit: sound now, and while recording, write it into the pattern on the
+ * nearest step. `slice` is set for slice-mode hits.
+ */
+function playPad(track: number, accent: boolean, slice?: number): void {
+  const hit = slice === undefined ? undefined : { slice, bpm: state.bpm };
+  engine.preview(track, state.tracks[track], accent ? 1 : 0.7, hit);
   ui.flash(track);
   if (!state.recording || !state.playing) return;
   // Line the hit up with what the player is hearing, not what's being booked ahead.
   const step = scheduler.quantize(track, engine.now - engine.outputDelay);
-  if (step !== null) apply({ type: 'recordHit', track, step, accent });
+  if (step !== null) apply({ type: 'recordHit', track, step, accent, slice });
+}
+
+/** L: slice the selected sample track into 8, then 16, then back to unsliced. */
+function cycleSlicing(): void {
+  const index = state.track;
+  const t = state.tracks[index];
+  const buffer = isSampleId(t.sound) ? samples.get(t.sound) : undefined;
+  if (!buffer) {
+    ui.toast(isSampleId(t.sound) ? 'This sample is missing' : 'Slicing works on samples: load a break with / or O first');
+    return;
+  }
+  const slices = t.slices === 0 ? 8 : t.slices === 8 ? 16 : 0;
+  // Guess the bar length when slicing starts; keep the user's choice when going 8 → 16.
+  const bars = t.slices === 0 ? guessBars(buffer.duration, bpmFromName(t.name)) : t.bars;
+  apply({ type: 'setSlicing', track: index, slices, bars });
+  ui.toast(
+    slices === 0
+      ? `"${t.name}" plays whole again`
+      : `Sliced "${t.name}" into ${slices}: ${bars} bar${bars > 1 ? 's' : ''} ` +
+          `at ~${sourceBpm(buffer.duration, bars)} BPM. Shift+L if it plays too fast or slow`,
+  );
+}
+
+function describeBars(): void {
+  const t = state.tracks[state.track];
+  const buffer = samples.get(t.sound);
+  if (!isSliced(t) || !buffer) return;
+  ui.toast(`"${t.name}": ${t.bars} bar${t.bars > 1 ? 's' : ''}, ~${sourceBpm(buffer.duration, t.bars)} BPM original`);
 }
 
 function apply(action: Action): void {
@@ -132,20 +197,31 @@ function apply(action: Action): void {
     case 'pad':
       playPad(action.track, action.accent);
       break;
+    case 'slicePad':
+      if (action.slice < track.slices) playPad(state.track, action.accent, action.slice);
+      break;
     case 'selectTrack':
     case 'variation':
-      engine.preview(state.track, track);
+      // Sliced tracks preview the slice under the cursor rather than the whole break.
+      previewStep(state.track, state.cursor);
       break;
     case 'assignSound':
       if (!state.playing) engine.preview(action.track, state.tracks[action.track]);
       break;
     case 'toggleStep':
-    case 'toggleCursorStep': {
-      // Audition a step when you turn it on while stopped.
+    case 'toggleCursorStep':
+    case 'nudgeSlice': {
+      // Audition a step when you turn it on (or change its slice) while stopped.
       const v = stepsOf(state, state.track)[state.cursor];
-      if (v && !state.playing) engine.preview(state.track, track, v === 2 ? 1 : 0.7);
+      if (v && !state.playing) previewStep(state.track, state.cursor, v === 2 ? 1 : 0.7);
       break;
     }
+    case 'cycleSlicing':
+      cycleSlicing();
+      break;
+    case 'cycleBars':
+      describeBars();
+      break;
     case 'openBrowser':
       browser.open(`${state.track + 1} · ${track.name}`, track.sound);
       break;
@@ -195,10 +271,12 @@ syncMixer();
 ui.render(state);
 requestAnimationFrame(frame);
 
-samples
-  .load()
-  .catch((err) => console.warn('Sample library unavailable:', err))
-  .finally(() => {
-    samplesLoaded = true;
-    ui.render(state);
-  });
+Promise.all([
+  samples.load().catch((err) => console.warn('Sample library unavailable:', err)),
+  samples.loadProject(PROJECT_SAMPLES).then((failed) => {
+    if (failed.length) ui.toast(`Couldn't read ${failed.length} file(s) in samples/: ${failed.join(', ')}`);
+  }),
+]).finally(() => {
+  samplesLoaded = true;
+  ui.render(state);
+});

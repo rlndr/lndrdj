@@ -1,4 +1,4 @@
-import { isSampleId } from './audio/samples';
+import { isProjectSample, isSampleId } from './audio/samples';
 import { type LibraryItem, search } from './library';
 
 export interface BrowserOptions {
@@ -8,6 +8,8 @@ export interface BrowserOptions {
   onChoose(item: LibraryItem): void;
   /** Delete an imported sample. */
   onDelete(item: LibraryItem): Promise<void>;
+  /** Show a short message. */
+  onNotice(message: string): void;
   onClose(): void;
 }
 
@@ -41,7 +43,7 @@ export function createBrowser(root: HTMLElement, opts: BrowserOptions): SoundBro
   const foot = el('div', 'browser-foot');
   foot.innerHTML =
     '<kbd>↑↓</kbd> preview · <kbd>Enter</kbd> load · <kbd>Shift+Enter</kbd> load &amp; keep browsing · ' +
-    '<kbd>Shift+Del</kbd> delete sample · <kbd>Esc</kbd> close';
+    '<kbd>Shift+Del</kbd> delete imported sample · <kbd>Esc</kbd> close';
   panel.append(title, input, list, foot);
   overlay.append(panel);
   root.append(overlay);
@@ -55,6 +57,7 @@ export function createBrowser(root: HTMLElement, opts: BrowserOptions): SoundBro
       ...results.map((item, i) => {
         const li = el('li', i === index ? 'active' : '');
         li.append(el('span', 'item-name', item.name));
+        if (item.folder !== undefined) li.append(el('span', 'item-meta', `samples/${item.folder ? `${item.folder}/` : ''}`));
         if (item.duration !== undefined) li.append(el('span', 'item-meta', `${item.duration.toFixed(1)}s`));
         li.append(el('span', `item-cat cat-${item.category.toLowerCase()}`, item.category));
         li.addEventListener('mousedown', (e) => {
@@ -113,6 +116,10 @@ export function createBrowser(root: HTMLElement, opts: BrowserOptions): SoundBro
         break;
       case 'Delete':
         if (!e.shiftKey || !item || !isSampleId(item.id)) return;
+        if (isProjectSample(item.id)) {
+          opts.onNotice(`"${item.name}" is in the samples/ folder: delete the file there to remove it`);
+          break;
+        }
         void opts.onDelete(item).then(() => {
           const keep = index;
           refilter();
